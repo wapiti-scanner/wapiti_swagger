@@ -1,3 +1,10 @@
+wapiti-swagger (0.2.1) unstable; urgency=low
+  * Bound the examples generated from a schema (depth and number of values)
+  * Resolve each YAML anchor once
+  * Report a file nested too deeply as invalid (ValueError) instead of raising RecursionError
+
+ -- Nicolas Surribas <nicolas.surribas@gmail.com>  Fri, 18 Dec 2026 10:00:00 +0100
+
 wapiti-swagger (0.2.0) unstable; urgency=low
   * Split the parser in several modules
   * Follow references to reusable parameters and request bodies (OpenAPI 3.x)
