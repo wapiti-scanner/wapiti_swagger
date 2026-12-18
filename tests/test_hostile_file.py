@@ -125,32 +125,33 @@ def test_regular_nesting_is_kept():
     assert body == "wapiti2021@mailinator.com"
 
 
-@pytest.mark.parametrize(
-    "name, content",
-    [
-        # Values nested more deeply than the JSON decoder accepts
-        ("nested.json", '{"openapi": "3.0.0", "paths": ' + '{"a": ' * 100_000 + "1" + "}" * 100_001),
-        # A YAML alias used inside itself
-        (
-            "self_alias.yaml",
-            "openapi: 3.0.0\n"
-            "paths:\n"
-            "  /ping:\n"
-            "    post:\n"
-            "      requestBody:\n"
-            "        content:\n"
-            "          application/json:\n"
-            "            schema: &node {type: object, properties: {child: *node}}\n"
-            "      responses: {'200': {description: ok}}\n"
-            "components:\n"
-            "  schemas:\n"
-            "    Node: *node\n",
-        ),
-    ],
-)
-def test_too_deep_file_is_invalid(tmp_path, name, content):
-    path = tmp_path / name
-    path.write_text(content)
+def test_too_deep_json_does_not_crash(tmp_path):
+    # Before Python 3.14 the JSON decoder raises RecursionError, which parse() reports as an invalid file.
+    # Python 3.14 decodes it: the file is then just a useless API description.
+    path = tmp_path / "nested.json"
+    path.write_text('{"openapi": "3.0.0", "paths": ' + '{"a": ' * 100_000 + "1" + "}" * 100_001)
+    try:
+        parse(str(path))
+    except ValueError as exception:
+        assert "nested too deeply" in str(exception)
+
+
+def test_yaml_alias_used_inside_itself_is_invalid(tmp_path):
+    path = tmp_path / "self_alias.yaml"
+    path.write_text(
+        "openapi: 3.0.0\n"
+        "paths:\n"
+        "  /ping:\n"
+        "    post:\n"
+        "      requestBody:\n"
+        "        content:\n"
+        "          application/json:\n"
+        "            schema: &node {type: object, properties: {child: *node}}\n"
+        "      responses: {'200': {description: ok}}\n"
+        "components:\n"
+        "  schemas:\n"
+        "    Node: *node\n"
+    )
     with pytest.raises(ValueError, match="nested too deeply"):
         parse(str(path))
 
