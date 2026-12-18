@@ -126,8 +126,8 @@ def test_regular_nesting_is_kept():
 
 
 def test_too_deep_json_does_not_crash(tmp_path):
-    # Before Python 3.14 the JSON decoder raises RecursionError, which parse() reports as an invalid file.
-    # Python 3.14 decodes it: the file is then just a useless API description.
+    # Depending on the Python version and on the stack available, the JSON decoder raises RecursionError, which
+    # parse() reports as an invalid file, or decodes it: the file is then just a useless API description.
     path = tmp_path / "nested.json"
     path.write_text('{"openapi": "3.0.0", "paths": ' + '{"a": ' * 100_000 + "1" + "}" * 100_001)
     try:
@@ -164,3 +164,28 @@ def test_long_chain_of_components_is_invalid(tmp_path):
 
     with pytest.raises(ValueError, match="nested too deeply"):
         parse(str(path))
+
+
+def test_recursive_component_referenced_before_its_definition(tmp_path):
+    # Category is reached first through Product, while its own resolution cuts the parent and children loops:
+    # that result must not be reused for the entry of Category itself
+    schemas = {
+        "Product": {"type": "object", "properties": {"id": {"type": "integer"}, "category": ref("Category")}},
+        "Category": {
+            "type": "object",
+            "properties": {
+                "name": {"type": "string"},
+                "parent": ref("Category"),
+                "children": {"type": "array", "items": ref("Category")},
+            },
+        },
+    }
+    path = tmp_path / "recursive.json"
+    path.write_text(json.dumps(openapi_file(ref("Category"), schemas)))
+
+    parsed = parse(str(path))
+    assert generate_request_body_from_schema(body_schema(parsed), parsed.components) == {
+        "name": "default",
+        "parent": {"name": "default", "children": [None]},
+        "children": [{"name": "default", "children": [None]}],
+    }
