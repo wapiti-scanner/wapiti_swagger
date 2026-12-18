@@ -1,7 +1,7 @@
 """Resolution of the `$ref` references found in the components of a Swagger (openAPI) file"""
 
 import logging
-from typing import Dict, Optional
+from typing import Dict, Optional, Tuple
 
 
 def ref_name(schema: dict) -> Optional[str]:
@@ -58,6 +58,10 @@ class SchemaResolver:  # pylint: disable=too-few-public-methods
         # Result of every reference met so far.
         # None means "unresolvable": unknown or empty schema, or resolution still in progress (loop).
         self._resolved_refs: Dict[str, Optional[dict]] = {}
+        # Result of every schema object met so far, by identity. A YAML alias puts the very same object at
+        # several places: a 2 KB file whose anchors each use the previous one twice holds 2^n paths to
+        # its last schema, and resolving it again at each of them never ended.
+        self._resolved_schemas: Dict[int, Tuple[dict, dict]] = {}
 
     def resolve(self, schema: dict) -> Optional[dict]:
         """
@@ -71,6 +75,9 @@ class SchemaResolver:  # pylint: disable=too-few-public-methods
         if "$ref" in schema:
             return self._resolve_ref(schema)
 
+        if id(schema) in self._resolved_schemas:
+            return dict(self._resolved_schemas[id(schema)][1])
+
         resolved = dict(schema)
         if schema.get("type") == "object" and "properties" in schema:
             resolved["properties"] = self._resolve_properties(schema["properties"])
@@ -79,6 +86,8 @@ class SchemaResolver:  # pylint: disable=too-few-public-methods
             # Unresolvable items are left untouched
             if resolved_items is not None:
                 resolved["items"] = resolved_items
+        # The schema is kept with its result so that its id is not given to another object meanwhile
+        self._resolved_schemas[id(schema)] = (schema, resolved)
         return resolved
 
     def _resolve_properties(self, properties: Dict[str, dict]) -> Dict[str, dict]:
