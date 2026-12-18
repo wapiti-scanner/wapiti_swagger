@@ -1,7 +1,7 @@
 """Resolution of the `$ref` references found in the components of a Swagger (openAPI) file"""
 
 import logging
-from typing import Dict, Optional
+from typing import Dict, Optional, Set, Tuple
 
 
 def ref_name(schema: dict) -> Optional[str]:
@@ -58,6 +58,17 @@ class SchemaResolver:  # pylint: disable=too-few-public-methods
         # Result of every reference met so far.
         # None means "unresolvable": unknown or empty schema, or resolution still in progress (loop).
         self._resolved_refs: Dict[str, Optional[dict]] = {}
+        # Result of schema objects already met, by identity. A YAML alias puts the very same object at
+        # several places: a 2 KB file whose anchors each use the previous one twice holds 2^n paths to
+        # its last schema, and resolving it again at each of them never ended.
+        # A result depends on the references being resolved when it was computed, as one of them met again
+        # beneath is cut: such a result is only valid until one of these references is resolved, so it goes
+        # in _cut_schemas, emptied each time a reference is resolved. The others never change.
+        self._resolved_schemas: Dict[int, Tuple[dict, dict]] = {}
+        self._cut_schemas: Dict[int, Tuple[dict, dict]] = {}
+        # References being resolved, and number of loops cut so far
+        self._refs_in_progress: Set[str] = set()
+        self._cuts = 0
 
     def resolve(self, schema: dict) -> Optional[dict]:
         """
@@ -71,6 +82,14 @@ class SchemaResolver:  # pylint: disable=too-few-public-methods
         if "$ref" in schema:
             return self._resolve_ref(schema)
 
+        if id(schema) in self._resolved_schemas:
+            return dict(self._resolved_schemas[id(schema)][1])
+        if id(schema) in self._cut_schemas:
+            # Its loop cut is part of this result too
+            self._cuts += 1
+            return dict(self._cut_schemas[id(schema)][1])
+        cuts = self._cuts
+
         resolved = dict(schema)
         if schema.get("type") == "object" and "properties" in schema:
             resolved["properties"] = self._resolve_properties(schema["properties"])
@@ -79,6 +98,9 @@ class SchemaResolver:  # pylint: disable=too-few-public-methods
             # Unresolvable items are left untouched
             if resolved_items is not None:
                 resolved["items"] = resolved_items
+        # The schema is kept with its result so that its id is not given to another object meanwhile
+        memo = self._resolved_schemas if cuts == self._cuts else self._cut_schemas
+        memo[id(schema)] = (schema, resolved)
         return resolved
 
     def _resolve_properties(self, properties: Dict[str, dict]) -> Dict[str, dict]:
@@ -97,8 +119,13 @@ class SchemaResolver:  # pylint: disable=too-few-public-methods
         if ref not in self._resolved_refs:
             # Until the resolution is over, the reference is unresolvable: this is what cuts the loops
             self._resolved_refs[ref] = None
+            self._refs_in_progress.add(ref)
             self._resolved_refs[ref] = self.resolve(self._schemas.get(ref_name(schema))) or None
+            self._refs_in_progress.remove(ref)
+            self._cut_schemas.clear()
         elif self._resolved_refs[ref] is None:
+            if ref in self._refs_in_progress:
+                self._cuts += 1
             logging.debug("Skipping unresolvable or circular reference: %s", ref)
 
         resolved = self._resolved_refs[ref]

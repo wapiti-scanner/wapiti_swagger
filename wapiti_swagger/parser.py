@@ -32,16 +32,22 @@ def parse(file_path: str) -> ParsedSwagger:
 
     :param file_path: Path to the Swagger/OpenAPI file.
     :return: A ParsedSwagger object with extracted requests and resolved components.
+    :raises ValueError: The file is not a valid Swagger/OpenAPI file.
     """
-    data = load_file(file_path)
-    if "paths" not in data:
-        raise ValueError("Invalid Swagger/OpenAPI file: Missing 'paths' key.")
+    try:
+        data = load_file(file_path)
+        if "paths" not in data:
+            raise ValueError("Invalid Swagger/OpenAPI file: Missing 'paths' key.")
 
-    return ParsedSwagger(
-        metadata=extract_metadata(data),
-        requests=extract_requests(data),
-        components=extract_components(data),
-    )
+        return ParsedSwagger(
+            metadata=extract_metadata(data),
+            requests=extract_requests(data),
+            components=extract_components(data),
+        )
+    except RecursionError as exception:
+        # Values nested thousands of times, a chain of thousands of references or a YAML alias used inside
+        # itself: the file is not a real API description, report it like any other invalid file
+        raise ValueError("Invalid Swagger/OpenAPI file: nested too deeply.") from exception
 
 
 def load_file(file_path: str) -> dict:

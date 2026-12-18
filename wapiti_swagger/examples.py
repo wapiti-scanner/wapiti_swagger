@@ -24,6 +24,13 @@ default_string_values = {
     "password": "Letm3in_",
 }
 
+# Limits on the example of one schema. The file may come from the scanned target: a schema referencing
+# another one twice, which references the next one twice, and so on, doubles the example at each level
+# (2^n values for n schemas of a few bytes each), and a long chain of references nests it deeper than
+# Python's recursion limit. Real request bodies stay far below these limits.
+MAX_VALUES = 10_000
+MAX_DEPTH = 64
+
 # Example value of the other scalar types
 default_scalar_values = {
     "integer": 1,
@@ -38,6 +45,9 @@ class ExampleGenerator:  # pylint: disable=too-few-public-methods
 
     References can form loops (a `Node` schema having a `parent` property which is a `Node` too).
     A loop is cut at the place where it comes back to a reference being generated: there, the value is None.
+
+    The example is also cut, with None values, past MAX_DEPTH levels of nesting or once MAX_VALUES values
+    were generated, see MAX_VALUES.
     """
 
     def __init__(self, schemas: Dict[str, dict]):
@@ -47,12 +57,22 @@ class ExampleGenerator:  # pylint: disable=too-few-public-methods
         self._schemas = schemas
         # References on the path from the root schema to the one being generated
         self._refs_in_progress: Set[str] = set()
+        self._depth = 0
+        self._values_left = MAX_VALUES
 
     def generate(self, schema: Optional[dict]) -> Optional[RequestBody]:
         """Returns an example value for the schema, or None if there is nothing to generate."""
-        if not schema:
+        if not schema or self._depth >= MAX_DEPTH or self._values_left <= 0:
             return None
 
+        self._values_left -= 1
+        self._depth += 1
+        try:
+            return self._generate(schema)
+        finally:
+            self._depth -= 1
+
+    def _generate(self, schema: dict) -> Optional[RequestBody]:
         if "$ref" in schema:
             return self._generate_ref(schema)
 
