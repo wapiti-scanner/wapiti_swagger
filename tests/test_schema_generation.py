@@ -112,3 +112,64 @@ def test_generate_tolerates_unusual_schemas():
     assert generate_request_body_from_schema({"type": "string", "enum": []}, NO_COMPONENTS) == "default"
     # OpenAPI 3.1 list of types is not supported: a placeholder is returned
     assert generate_request_body_from_schema({"type": ["string", "null"]}, NO_COMPONENTS) == "<['string', 'null']>"
+
+
+def test_generate_binary_value():
+    binary = ("pix.gif", b"GIF89a", "image/gif")
+    components = {
+        "schemas": {
+            "File": {"type": "string", "format": "binary"},
+            "Files": {"type": "array", "items": {"$ref": "#/components/schemas/File"}},
+        }
+    }
+    schema = {
+        "type": "object",
+        "required": ["avatar"],
+        "properties": {
+            "avatar": {"type": "string", "format": "binary", "default": "ignored"},
+            "document": {"$ref": "#/components/schemas/File"},
+            "photos": {"$ref": "#/components/schemas/Files"},
+            "nested": {"type": "object", "properties": {"file": {"$ref": "#/components/schemas/File"}}},
+            # Text for the server: base64
+            "byte": {"type": "string", "format": "byte"},
+            "title": {"type": "string"},
+            "count": {"type": "integer", "format": "binary"},
+        },
+    }
+
+    assert generate_request_body_from_schema(schema, components, binary_value=binary) == {
+        "avatar": binary,
+        "document": binary,
+        "photos": [binary],
+        "nested": {"file": binary},
+        "byte": default_string_values["byte"],
+        "title": "default",
+        "count": 1,
+    }
+
+
+def test_generate_binary_without_value():
+    schema = {"type": "string", "format": "binary"}
+    assert generate_request_body_from_schema(schema, NO_COMPONENTS) == default_string_values["binary"]
+    # Any value can be given, even an empty one
+    assert generate_request_body_from_schema(schema, NO_COMPONENTS, binary_value=b"") == b""
+
+
+@pytest.mark.parametrize(
+    "schema, is_file",
+    [
+        # OpenAPI 3.0, FastAPI 0.115
+        ({"type": "string", "format": "binary"}, True),
+        # OpenAPI 3.1, FastAPI 0.130 and 0.140
+        ({"type": "string", "contentMediaType": "application/octet-stream"}, True),
+        # FastAPI 0.169
+        ({"type": "string", "format": "binary", "contentMediaType": "application/octet-stream"}, True),
+        ({"type": "string", "contentMediaType": "image/png", "contentEncoding": "base64"}, False),
+        ({"type": "string", "contentMediaType": "application/json"}, False),
+        ({"type": "string", "format": "byte"}, False),
+        ({"type": "string"}, False),
+    ],
+)
+def test_generate_binary_value_for_files_only(schema, is_file):
+    value = generate_request_body_from_schema(schema, NO_COMPONENTS, binary_value=b"GIF89a")
+    assert (value == b"GIF89a") is is_file

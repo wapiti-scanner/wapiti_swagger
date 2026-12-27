@@ -50,11 +50,13 @@ class ExampleGenerator:  # pylint: disable=too-few-public-methods
     were generated, see MAX_VALUES.
     """
 
-    def __init__(self, schemas: Dict[str, dict]):
+    def __init__(self, schemas: Dict[str, dict], binary_value: Any = None):
         """
         :param schemas: The schemas that references point to, by name.
+        :param binary_value: See generate_request_body_from_schema.
         """
         self._schemas = schemas
+        self._binary_value = binary_value
         # References on the path from the root schema to the one being generated
         self._refs_in_progress: Set[str] = set()
         self._depth = 0
@@ -82,6 +84,8 @@ class ExampleGenerator:  # pylint: disable=too-few-public-methods
             return self._generate_object(schema)
         if schema_type == "array":
             return [self.generate(schema.get("items"))]
+        if self._binary_value is not None and is_file(schema):
+            return self._binary_value
         return generate_scalar(schema_type, schema)
 
     def _generate_ref(self, schema: dict) -> Optional[RequestBody]:
@@ -105,6 +109,21 @@ class ExampleGenerator:  # pylint: disable=too-few-public-methods
         return example
 
 
+def is_file(schema: dict) -> bool:
+    """
+    Tells if a schema is the one of a file, sent as raw bytes.
+
+    OpenAPI 3.0 uses the "binary" format. OpenAPI 3.1 uses a media type without encoding instead: with an encoding
+    (base64) the content is text, and a string holding JSON is text too.
+    """
+    if schema.get("type") != "string":
+        return False
+    if schema.get("format") == "binary":
+        return True
+    media_type = schema.get("contentMediaType")
+    return bool(media_type) and media_type != "application/json" and not schema.get("contentEncoding")
+
+
 def generate_scalar(schema_type: Any, schema: dict) -> RequestBody:
     """Returns an example value for a schema which is neither an object nor an array."""
     if schema_type == "string":
@@ -120,13 +139,18 @@ def generate_scalar(schema_type: Any, schema: dict) -> RequestBody:
     return f"<{schema_type or 'unknown'}>"
 
 
-def generate_request_body_from_schema(schema: Optional[dict], resolved_components: dict) -> Optional[RequestBody]:
+def generate_request_body_from_schema(
+    schema: Optional[dict], resolved_components: dict, binary_value: Any = None
+) -> Optional[RequestBody]:
     """
     Generates an example request body from a schema.
 
     :param schema: The schema to generate a body from, typically the `schema` attribute of a Parameter.
     :param resolved_components: The components of the Swagger file (`ParsedSwagger.components`),
                                 references are looked up in their "schemas" section.
+    :param binary_value: The value to use for the files (see is_file), given back as it is
+                         wherever a file is expected. It allows to tell the files of a multipart/form-data body from
+                         its other fields. By default, files get an example string like the other formats.
     :return: A dictionary, list, or scalar representing a valid request body, or None if the schema is empty.
     """
-    return ExampleGenerator(resolved_components.get("schemas", {})).generate(schema)
+    return ExampleGenerator(resolved_components.get("schemas", {}), binary_value).generate(schema)
