@@ -64,10 +64,14 @@ class ExampleGenerator:  # pylint: disable=too-few-public-methods
 
     def generate(self, schema: Optional[dict]) -> Optional[RequestBody]:
         """Returns an example value for the schema, or None if there is nothing to generate."""
-        if not schema or self._depth >= MAX_DEPTH or self._values_left <= 0:
+        if self._depth >= MAX_DEPTH or self._values_left <= 0:
             return None
 
+        # Counted even if there is nothing to generate: a list of alternatives may hold many empty schemas
         self._values_left -= 1
+        if not schema or not isinstance(schema, dict):
+            return None
+
         self._depth += 1
         try:
             return self._generate(schema)
@@ -77,9 +81,18 @@ class ExampleGenerator:  # pylint: disable=too-few-public-methods
     def _generate(self, schema: dict) -> Optional[RequestBody]:
         if "$ref" in schema:
             return self._generate_ref(schema)
+        if any(isinstance(schema.get(keyword), list) for keyword in ("allOf", "anyOf", "oneOf")):
+            return self._generate_combined(schema)
+        return self._generate_typed(schema)
+
+    def _generate_typed(self, schema: dict) -> Optional[RequestBody]:
+        if "type" not in schema and get_enum_value(schema) is not None:
+            return get_enum_value(schema)
 
         # A schema without type is considered an object
         schema_type = schema.get("type", "object")
+        if schema_type == "null":
+            return None
         if schema_type == "object":
             return self._generate_object(schema)
         if schema_type == "array":
@@ -87,6 +100,32 @@ class ExampleGenerator:  # pylint: disable=too-few-public-methods
         if self._binary_value is not None and is_file(schema):
             return self._binary_value
         return generate_scalar(schema_type, schema)
+
+    def _generate_combined(self, schema: dict) -> Optional[RequestBody]:
+        """
+        Generates an example for a schema made of other ones: all of them (allOf), or one of them (anyOf, oneOf).
+
+        These keywords can be used together, and along with the usual ones (type, properties...).
+        """
+        default = schema.get("default")
+        if default is not None and not isinstance(default, (dict, list)):
+            return default
+
+        example = None
+        if any(keyword in schema for keyword in ("type", "properties", "enum", "const")):
+            example = self._generate_typed(schema)
+
+        for keyword in ("allOf", "anyOf", "oneOf"):
+            members = schema.get(keyword)
+            if not isinstance(members, list):
+                continue
+            for member in members:
+                member_example = self.generate(member)
+                example = merge_examples(example, member_example)
+                if keyword != "allOf" and member_example is not None:
+                    # One alternative is enough. The null type, used for optional values, gives None.
+                    break
+        return example
 
     def _generate_ref(self, schema: dict) -> Optional[RequestBody]:
         ref = schema["$ref"]
@@ -109,6 +148,33 @@ class ExampleGenerator:  # pylint: disable=too-few-public-methods
         return example
 
 
+def merge_examples(first: Optional[RequestBody], second: Optional[RequestBody]) -> Optional[RequestBody]:
+    """
+    Returns an example matching two schemas, from the example of each one.
+
+    Objects get the properties of both. Otherwise the second example is used, unless it is empty: its schema may only
+    hold a description or a list of required properties.
+    """
+    if second is None or second == {}:
+        return second if first is None else first
+    if isinstance(first, dict) and isinstance(second, dict):
+        merged = dict(first)
+        for name, value in second.items():
+            merged[name] = merge_examples(merged.get(name), value)
+        return merged
+    return second
+
+
+def get_enum_value(schema: dict) -> Any:
+    """Returns the first value accepted by a schema which lists them (enum) or only accepts one (const), or None."""
+    if schema.get("const") is not None:
+        return schema["const"]
+    values = schema.get("enum")
+    if not isinstance(values, list):
+        return None
+    return next((value for value in values if value is not None), None)
+
+
 def is_file(schema: dict) -> bool:
     """
     Tells if a schema is the one of a file, sent as raw bytes.
@@ -126,14 +192,15 @@ def is_file(schema: dict) -> bool:
 
 def generate_scalar(schema_type: Any, schema: dict) -> RequestBody:
     """Returns an example value for a schema which is neither an object nor an array."""
+    enum_value = get_enum_value(schema)
     if schema_type == "string":
-        if schema.get("enum"):
-            return schema["enum"][0]
+        if enum_value is not None:
+            return enum_value
         return schema.get("default", default_string_values.get(schema.get("format"), "default"))
 
     # OpenAPI 3.1 allows a list of types, which can't be looked up
     if isinstance(schema_type, str) and schema_type in default_scalar_values:
-        return schema.get("default", default_scalar_values[schema_type])
+        return schema.get("default", default_scalar_values[schema_type] if enum_value is None else enum_value)
 
     # Unsupported type ("file"...): a placeholder
     return f"<{schema_type or 'unknown'}>"
