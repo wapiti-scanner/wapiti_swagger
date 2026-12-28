@@ -1,5 +1,5 @@
 Name:           wapiti_swagger
-Version:        0.3.0
+Version:        0.3.1
 Release:        1%{?dist}
 Summary:        Python library designed to parse Swagger (OpenAPI) specifications
 
@@ -27,7 +27,7 @@ The Wapiti Swagger Parser is a Python library designed to parse Swagger (OpenAPI
 %install
 rm -rf %{buildroot}
 # Installer le wheel sans ses dépendances
-pip3 install --no-deps --root %{buildroot} --prefix /usr %{_sourcedir}/wapiti_swagger-0.3.0-py3-none-any.whl
+pip3 install --no-deps --root %{buildroot} --prefix /usr %{_sourcedir}/wapiti_swagger-%{version}-py3-none-any.whl
 
 %files
 %license LICENSE
@@ -35,6 +35,10 @@ pip3 install --no-deps --root %{buildroot} --prefix /usr %{_sourcedir}/wapiti_sw
 %{python3_sitelib}/wapiti_swagger*
 
 %changelog
+* Mon Dec 28 2026 Nicolas Surribas <nicolas.surribas@gmail.com> - 0.3.1
+- Support the lists of types of OpenAPI 3.1, such as ["string", "null"]
+- Ignore the default values which are null when generating an example
+
 * Sun Dec 27 2026 Nicolas Surribas <nicolas.surribas@gmail.com> - 0.3.0
 - Support allOf, anyOf, oneOf, const and enums of numbers in the generated examples
 - Add the binary_value argument to generate_request_body_from_schema, to choose the value used for the files
