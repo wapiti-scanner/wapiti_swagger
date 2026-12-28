@@ -1,3 +1,9 @@
+wapiti-swagger (0.3.1) unstable; urgency=low
+  * Support the lists of types of OpenAPI 3.1, such as ["string", "null"]
+  * Ignore the default values which are null when generating an example
+
+ -- Nicolas Surribas <nicolas.surribas@gmail.com>  Mon, 28 Dec 2026 10:04:51 +0100
+
 wapiti-swagger (0.3.0) unstable; urgency=low
   * Support allOf, anyOf, oneOf, const and enums of numbers in the generated examples
   * Add the binary_value argument to generate_request_body_from_schema, to choose the value used for the files
