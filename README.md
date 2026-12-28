@@ -39,6 +39,7 @@ The library is lightweight, relying only on Python's built-in `json` library and
 - **Request Body Generation**:
   - Automatically generates example request bodies based on schema definitions.
   - Combines the schemas of `allOf`, and uses the first alternative of `anyOf` and `oneOf`.
+  - Uses the first type other than `null` when there are several (OpenAPI 3.1), such as `["string", "null"]`.
   - `binary_value` is the value to use for the files (`format: binary`, or `contentMediaType` in OpenAPI 3.1), to tell them from the other fields of a `multipart/form-data` body.
 - **Metadata Extraction**:
   - Captures root-level metadata like `host`, `basePath`, `servers`, and `schemes`.

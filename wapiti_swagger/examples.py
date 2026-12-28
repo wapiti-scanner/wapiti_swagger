@@ -3,7 +3,7 @@
 from typing import Any, Dict, List, Optional, Set, Union
 from uuid import uuid4
 
-from wapiti_swagger.components import ref_name
+from wapiti_swagger.components import get_type, ref_name
 
 # What an example can be: a JSON-like value
 RequestBody = Union[Dict[str, Any], List[Any], str, int, float, bool]
@@ -90,7 +90,7 @@ class ExampleGenerator:  # pylint: disable=too-few-public-methods
             return get_enum_value(schema)
 
         # A schema without type is considered an object
-        schema_type = schema.get("type", "object")
+        schema_type = get_type(schema, "object")
         if schema_type == "null":
             return None
         if schema_type == "object":
@@ -182,7 +182,7 @@ def is_file(schema: dict) -> bool:
     OpenAPI 3.0 uses the "binary" format. OpenAPI 3.1 uses a media type without encoding instead: with an encoding
     (base64) the content is text, and a string holding JSON is text too.
     """
-    if schema.get("type") != "string":
+    if get_type(schema) != "string":
         return False
     if schema.get("format") == "binary":
         return True
@@ -193,14 +193,18 @@ def is_file(schema: dict) -> bool:
 def generate_scalar(schema_type: Any, schema: dict) -> RequestBody:
     """Returns an example value for a schema which is neither an object nor an array."""
     enum_value = get_enum_value(schema)
+    # Optional values often default to null: an example is more useful
+    default = schema.get("default")
     if schema_type == "string":
         if enum_value is not None:
             return enum_value
-        return schema.get("default", default_string_values.get(schema.get("format"), "default"))
+        return default_string_values.get(schema.get("format"), "default") if default is None else default
 
-    # OpenAPI 3.1 allows a list of types, which can't be looked up
+    # The type may be anything in a malformed file, even a value which can't be looked up
     if isinstance(schema_type, str) and schema_type in default_scalar_values:
-        return schema.get("default", default_scalar_values[schema_type] if enum_value is None else enum_value)
+        if default is not None:
+            return default
+        return default_scalar_values[schema_type] if enum_value is None else enum_value
 
     # Unsupported type ("file"...): a placeholder
     return f"<{schema_type or 'unknown'}>"

@@ -110,8 +110,42 @@ def test_generate_without_schemas_section():
 def test_generate_tolerates_unusual_schemas():
     # Empty enum: fall back on the default string
     assert generate_request_body_from_schema({"type": "string", "enum": []}, NO_COMPONENTS) == "default"
-    # OpenAPI 3.1 list of types is not supported: a placeholder is returned
-    assert generate_request_body_from_schema({"type": ["string", "null"]}, NO_COMPONENTS) == "<['string', 'null']>"
+    # Not a type
+    assert generate_request_body_from_schema({"type": {"a": "b"}}, NO_COMPONENTS) == "<{'a': 'b'}>"
+
+
+@pytest.mark.parametrize(
+    "schema, expected",
+    [
+        ({"type": ["string", "null"]}, "default"),
+        ({"type": ["null", "string"]}, "default"),
+        ({"type": ["string", "null"], "format": "email"}, default_string_values["email"]),
+        ({"type": ["string", "null"], "enum": [None, "available"]}, "available"),
+        ({"type": ["integer", "null"]}, 1),
+        ({"type": ["integer", "null"], "default": 5}, 5),
+        ({"type": ["integer", "null"], "default": 0}, 0),
+        ({"type": ["boolean", "null"], "default": False}, False),
+        ({"type": ["integer", "string"]}, 1),
+        ({"type": ["array", "null"], "items": {"type": ["integer", "null"]}}, [1]),
+        ({"type": ["object", "null"], "properties": {"id": {"type": ["integer", "null"]}}}, {"id": 1}),
+        ({"type": ["null"]}, None),
+        # Optional values often default to null: an example is more useful
+        ({"type": ["string", "null"], "default": None}, "default"),
+        ({"type": ["integer", "null"], "default": None}, 1),
+        ({"type": "string", "nullable": True, "default": None}, "default"),
+        # Malformed lists: like a schema without type
+        ({"type": []}, {}),
+        ({"type": [None, ["string"], {}]}, {}),
+    ],
+)
+def test_generate_list_of_types(schema, expected):
+    """OpenAPI 3.1 allows a list of types, mostly to describe optional values"""
+    assert generate_request_body_from_schema(schema, NO_COMPONENTS) == expected
+
+
+def test_generate_binary_value_for_optional_file():
+    schema = {"type": ["string", "null"], "format": "binary"}
+    assert generate_request_body_from_schema(schema, NO_COMPONENTS, binary_value=b"GIF89a") == b"GIF89a"
 
 
 def test_generate_binary_value():
