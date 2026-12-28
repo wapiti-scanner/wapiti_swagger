@@ -6,7 +6,14 @@ from typing import Any, Dict, List
 import yaml
 
 # Imported here so that everything can be found in `wapiti_swagger.parser`
-from wapiti_swagger.components import find_referenced_object, parse_components, ref_name, resolve_schema
+from wapiti_swagger.components import (
+    find_referenced_object,
+    get_type,
+    is_nullable,
+    parse_components,
+    ref_name,
+    resolve_schema,
+)
 from wapiti_swagger.examples import RequestBody, default_string_values, generate_request_body_from_schema
 from wapiti_swagger.models import Parameter, ParsedSwagger, SwaggerRequest
 
@@ -205,9 +212,9 @@ def extract_parameter(param: dict) -> Parameter:
         description=param.get("description", ""),
         location=param.get("in", ""),
         required=param.get("required", False),
-        param_type=schema.get("type", ""),
+        param_type=get_type(schema, ""),
         param_format=schema.get("format", ""),
-        nullable=schema.get("nullable", False),
+        nullable=is_nullable(schema),
         default=get_default_value(param, schema),
         custom_type=ref_name(schema),
         schema=schema,
@@ -218,7 +225,7 @@ def get_default_value(param: dict, schema: dict) -> Any:
     """Returns the default value of a parameter, or None if it doesn't have any."""
     default = schema.get("default", param.get("default"))
 
-    if schema.get("type") == "array" and "items" in schema:
+    if get_type(schema) == "array" and "items" in schema:
         # An array gets the default value of its items, or else the first value they accept
         items = schema["items"]
         accepted_values = items.get("enum") or [None]
@@ -243,9 +250,9 @@ def extract_request_body(request_body: dict) -> List[Parameter]:
                 description=f"Request body for {media_type}",
                 location="body",
                 required=request_body.get("required", False),
-                param_type=schema.get("type", ""),
+                param_type=get_type(schema, ""),
                 param_format=schema.get("format", ""),
-                nullable=schema.get("nullable", False),
+                nullable=is_nullable(schema),
                 media_type=media_type,
                 custom_type=ref_name(schema),
                 schema=schema,

@@ -1,7 +1,7 @@
 """Resolution of the `$ref` references found in the components of a Swagger (openAPI) file"""
 
 import logging
-from typing import Dict, Optional, Set, Tuple
+from typing import Any, Dict, Optional, Set, Tuple
 
 
 def ref_name(schema: dict) -> Optional[str]:
@@ -14,6 +14,30 @@ def ref_name(schema: dict) -> Optional[str]:
     if not isinstance(ref, str):
         return None
     return ref.split("/")[-1]
+
+
+def get_type(schema: dict, default: Any = None) -> Any:
+    """
+    Returns the type of a schema, or the default value if it doesn't have any.
+
+    OpenAPI 3.1 allows a list of types, mostly used for optional values: ["string", "null"]. The first one is returned,
+    null only being used if there is nothing else.
+    """
+    schema_type = schema.get("type", default)
+    if not isinstance(schema_type, list):
+        return schema_type
+
+    types = [name for name in schema_type if isinstance(name, str)]
+    return next((name for name in types if name != "null"), types[0] if types else default)
+
+
+def is_nullable(schema: dict) -> bool:
+    """Tells if a schema accepts null: "nullable" in OpenAPI 3.0, a "null" entry in the list of types in OpenAPI 3.1."""
+    schema_type = schema.get("type")
+    if isinstance(schema_type, list) and ("null" in schema_type or None in schema_type):
+        # None is an unquoted null in a YAML file
+        return True
+    return schema.get("nullable", False)
 
 
 def find_referenced_object(data: dict, ref: str) -> Optional[dict]:
@@ -91,9 +115,9 @@ class SchemaResolver:  # pylint: disable=too-few-public-methods
         cuts = self._cuts
 
         resolved = dict(schema)
-        if schema.get("type") == "object" and "properties" in schema:
+        if get_type(schema) == "object" and "properties" in schema:
             resolved["properties"] = self._resolve_properties(schema["properties"])
-        elif schema.get("type") == "array" and "items" in schema:
+        elif get_type(schema) == "array" and "items" in schema:
             resolved_items = self.resolve(schema["items"])
             # Unresolvable items are left untouched
             if resolved_items is not None:
